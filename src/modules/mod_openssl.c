@@ -608,6 +608,8 @@ static gboolean openssl_setup(liServer *srv, liPlugin* p, liValue *val, gpointer
 		verify_mode = 0, verify_depth = 1;
 	gboolean
 		verify_any = FALSE;
+	liValue* conf = NULL;
+	SSL_CONF_CTX* cctx = NULL;
 
 	UNUSED(p); UNUSED(userdata);
 
@@ -755,6 +757,16 @@ static gboolean openssl_setup(liServer *srv, liPlugin* p, liValue *val, gpointer
 				return FALSE;
 			}
 			client_ca_file = entryValue->data.string->str;
+		} else if (g_str_equal(entryKeyStr->str, "conf")) {
+			if (NULL == (entryValue = li_value_to_key_value_list(entryValue))) {
+				ERROR(srv, "%s", "openssl conf expects a hash/key-value list as parameter");
+				return FALSE;
+			}
+			if (NULL != conf) {
+				ERROR(srv, "openssl unexpected duplicate parameter %s", entryKeyStr->str);
+				return FALSE;
+			}
+			conf = entryValue;
 		} else {
 			ERROR(srv, "invalid parameter for openssl: %s", entryKeyStr->str);
 			return FALSE;
@@ -845,6 +857,48 @@ static gboolean openssl_setup(liServer *srv, liPlugin* p, liValue *val, gpointer
 	SSL_CTX_set_default_read_ahead(ctx->ssl_ctx, 1);
 	SSL_CTX_set_mode(ctx->ssl_ctx, SSL_CTX_get_mode(ctx->ssl_ctx) | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
 
+	if (NULL != conf) {
+		cctx = SSL_CONF_CTX_new();
+		SSL_CONF_CTX_set_ssl_ctx(cctx, ctx->ssl_ctx);
+		SSL_CONF_CTX_set_flags(
+			cctx,
+			SSL_CONF_FLAG_FILE
+			| SSL_CONF_FLAG_SERVER
+			| SSL_CONF_FLAG_SHOW_ERRORS
+			| SSL_CONF_FLAG_CERTIFICATE
+			| SSL_CONF_FLAG_REQUIRE_PRIVATE
+		);
+
+		LI_VALUE_FOREACH(entry, conf)
+			liValue *entryKey = li_value_list_at(entry, 0);
+			liValue *entryValue = li_value_list_at(entry, 1);
+
+			if (LI_VALUE_STRING != li_value_type(entryKey)) {
+				ERROR(srv, "%s", "openssl conf doesn't take default keys");
+				goto error_free_socket;
+			}
+			if (LI_VALUE_STRING != li_value_type(entryValue)) {
+				ERROR(srv, "%s", "openssl conf entries expect a string as value");
+				goto error_free_socket;
+			}
+
+			if (SSL_CONF_cmd(cctx, entryKey->data.string->str, entryValue->data.string->str) <= 0) {
+				ERROR(srv, "SSL_CONF_cmd: %s", ERR_error_string(ERR_get_error(), NULL));
+				goto error_free_socket;
+			}
+		LI_VALUE_END_FOREACH()
+
+		if (!SSL_CONF_CTX_finish(cctx)) {
+			ERROR(srv, "SSL_CONF_CTX_finish: %s", ERR_error_string(ERR_get_error(), NULL));
+			goto error_free_socket;
+		}
+
+		if (NULL != cctx) {
+			SSL_CONF_CTX_free(cctx);
+			cctx = NULL;
+		}
+	}
+
 	LI_VALUE_FOREACH(entry, val)
 		liValue *entryKey = li_value_list_at(entry, 0);
 		liValue *entryValue = li_value_list_at(entry, 1);
@@ -864,6 +918,10 @@ static gboolean openssl_setup(liServer *srv, liPlugin* p, liValue *val, gpointer
 	return TRUE;
 
 error_free_socket:
+	if (NULL != cctx) {
+		SSL_CONF_CTX_free(cctx);
+		cctx = NULL;
+	}
 	mod_openssl_context_release(ctx);
 
 	return FALSE;

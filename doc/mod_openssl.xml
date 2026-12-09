@@ -43,6 +43,9 @@
 				<entry name="client-ca-file">
 					<short>file containing client CA certificates (to verify client certificates)</short>
 				</entry>
+				<entry name="conf">
+					<short>list of config options for [SSL_CONF](https://docs.openssl.org/master/man3/SSL_CONF_cmd/#supported-configuration-file-commands)</short>
+				</entry>
 			</table>
 		</parameter>
 
