@@ -203,7 +203,7 @@ static const gchar html_connections_row[] =
 	"				<td class=\"left\"><span>%s</span></td>\n"
 	"				<td><span>%s</span></td>\n"
 	"				<td><span>%s</span></td>\n"
-	"				<td class=\"left\"><span>%s%s%s</span></td>\n"
+	"				<td class=\"left\"><span>%s</span></td>\n"
 	"				<td><span value=\"%"G_GUINT64_FORMAT"\">%s</span></td>\n"
 	"				<td><span value=\"%"G_GUINT64_FORMAT"\">%s</span></td>\n"
 	"				<td><span value=\"%"G_GUINT64_FORMAT"\">%s</span><span> / </span><span value=\"%"G_GUINT64_FORMAT"\">%s</span></td>\n"
@@ -341,7 +341,7 @@ struct mod_status_con_data {
 	liConnectionState state;
 	GString *remote_addr_str, *local_addr_str;
 	gboolean is_ssl, keep_alive;
-	GString *host, *path, *query;
+	GString *host, *raw_path;
 	liHttpMethod method;
 	goffset request_size;
 	goffset response_size;
@@ -387,8 +387,7 @@ static gpointer status_collect_func(liWorker *wrk, gpointer fdata) {
 		cd->remote_addr_str = g_string_new_len(GSTR_LEN(c->info.remote_addr_str));
 		cd->local_addr_str = g_string_new_len(GSTR_LEN(c->info.local_addr_str));
 		cd->host = g_string_new_len(GSTR_LEN(c->mainvr->request.uri.host));
-		cd->path = g_string_new_len(GSTR_LEN(c->mainvr->request.uri.path));
-		cd->query = g_string_new_len(GSTR_LEN(c->mainvr->request.uri.query));
+		cd->raw_path = li_string_encode(c->mainvr->request.uri.raw->str, NULL, LI_ENCODING_HTML);
 		cd->method = c->mainvr->request.http_method;
 		cd->request_size = c->mainvr->request.content_length;
 		cd->response_size = (NULL != c->mainvr->backend_source) ? c->mainvr->backend_source->out->bytes_out : 0;
@@ -434,8 +433,7 @@ static void status_collect_cb(liWorker *wrk, gpointer cbdata, gpointer fdata, GP
 				g_string_free(cd->remote_addr_str, TRUE);
 				g_string_free(cd->local_addr_str, TRUE);
 				g_string_free(cd->host, TRUE);
-				g_string_free(cd->path, TRUE);
-				g_string_free(cd->query, TRUE);
+				g_string_free(cd->raw_path, TRUE);
 			}
 
 			g_array_free(sd->connections, TRUE);
@@ -524,8 +522,7 @@ static void status_collect_cb(liWorker *wrk, gpointer cbdata, gpointer fdata, GP
 				g_string_free(cd->remote_addr_str, TRUE);
 				g_string_free(cd->local_addr_str, TRUE);
 				g_string_free(cd->host, TRUE);
-				g_string_free(cd->path, TRUE);
-				g_string_free(cd->query, TRUE);
+				g_string_free(cd->raw_path, TRUE);
 			}
 
 			g_array_free(sd->connections, TRUE);
@@ -765,9 +762,7 @@ static GString *status_info_full(liVRequest *vr, liPlugin *p, gboolean short_inf
 					cd->remote_addr_str->str,
 					li_connection_state_str(cd->state),
 					cd->host->str,
-					cd->path->str,
-					cd->query->len ? "?":"",
-					cd->query->len ? cd->query->str : "",
+					cd->raw_path->str,
 					cd->ts_started, ts_started->str,
 					cd->ts_timeout, cd->ts_timeout < 0 ? "" : ts_timeout->str,
 					cd->bytes_in, bytes_in->str,
