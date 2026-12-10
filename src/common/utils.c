@@ -851,7 +851,7 @@ void li_string_append_int(GString *dest, gint64 v) {
 }
 
 const char *li_remove_path(const char *path) {
-	char *p = strrchr(path, G_DIR_SEPARATOR);
+	const char *p = strrchr(path, G_DIR_SEPARATOR);
 	if (NULL != p && *(p) != '\0') {
 		return (p + 1);
 	}
